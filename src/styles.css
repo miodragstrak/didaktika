@@ -597,3 +597,141 @@ textarea {
     padding: 16px;
   }
 }
+
+/* Lesson Package: existing dark palette and responsive studio grid. */
+.package-section,
+.editor-preview {
+  min-width: 0;
+  margin: 20px 0;
+  padding: 16px;
+  border: 1px solid #334155;
+  border-radius: 8px;
+  background: #0f1726;
+  overflow-wrap: anywhere;
+}
+
+.package-section h2,
+.lesson-edit-section h2 {
+  margin-top: 0;
+  font-size: 20px;
+}
+
+.package-section label {
+  display: block;
+  margin: 12px 0;
+  font-size: 14px;
+}
+
+.package-section label input,
+.package-section label textarea,
+.package-section label select {
+  display: block;
+  width: 100%;
+  margin-top: 6px;
+}
+
+.activity-editor-row {
+  min-width: 0;
+  margin: 16px 0;
+  padding: 12px;
+  border: 1px solid #475569;
+  border-radius: 8px;
+}
+
+.activity-editor-row legend {
+  color: #cbd5e1;
+  font-size: 14px;
+}
+
+textarea.compact-editor {
+  min-height: 100px;
+}
+
+.package-validation {
+  color: #fcd34d;
+  font-size: 14px;
+  margin-top: 16px;
+}
+
+.package-validation ul {
+  padding-left: 20px;
+}
+
+.lesson-view-buttons,
+.word-tokens,
+.word-answer {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.lesson-view-buttons [aria-pressed="true"] {
+  border-color: #a5b4fc;
+}
+
+.lesson-text {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  line-height: 1.8;
+}
+
+.lesson-text strong {
+  color: #e0e7ff;
+  font-weight: 750;
+}
+
+.keyword-list {
+  display: grid;
+  gap: 16px;
+}
+
+.keyword-list dt {
+  font-weight: 700;
+  color: #e0e7ff;
+}
+
+.keyword-list dd {
+  margin: 4px 0 0;
+  color: #cbd5e1;
+}
+
+.keyword-list dd p {
+  margin: 6px 0 0;
+}
+
+.practice-question {
+  padding: 12px 0;
+  border-top: 1px solid #334155;
+}
+
+.practice-question label input {
+  display: inline-block;
+  width: min(220px, 100%);
+  margin: 4px 8px;
+}
+
+.word-answer {
+  min-height: 54px;
+  padding: 10px;
+  border: 1px dashed #64748b;
+  border-radius: 8px;
+}
+
+.activity-result {
+  padding: 12px;
+  border-left: 3px solid #a5b4fc;
+  color: #e0e7ff;
+}
+
+@media (max-width: 759px) {
+  .package-section,
+  .editor-preview {
+    padding: 12px;
+  }
+
+  .practice-question label input {
+    display: block;
+    margin: 8px 0;
+  }
+}

@@ -1,5 +1,8 @@
 import { useEffect, useState } from "react";
 import logo from "../assets/logo.png";
+import LessonText from "../components/LessonText";
+import PackagePractice from "../components/PackagePractice";
+import { correctQuizIndex, emptyLessonPackage, hasLessonPackage, markFirstKeywords, readLessonPackage, readQuiz } from "../lib/lessonPackage";
 
 export default function QuizPage() {
   const [quiz, setQuiz] = useState([]);
@@ -8,6 +11,8 @@ export default function QuizPage() {
   const [score, setScore] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const [lesson, setLesson] = useState("");
+  const [lessonPackage, setLessonPackage] = useState(emptyLessonPackage);
 
   useEffect(() => {
     async function loadQuiz() {
@@ -27,12 +32,11 @@ export default function QuizPage() {
         }
 
         const data = await res.json();
-        const parsedQuiz = typeof data.quiz === "string"
-          ? JSON.parse(data.quiz)
-          : data.quiz;
-
         setTitle(data.title || "Lesson quiz");
-        setQuiz(Array.isArray(parsedQuiz) ? parsedQuiz : []);
+        const loadedPackage = readLessonPackage(data);
+        setLessonPackage(loadedPackage);
+        setLesson(markFirstKeywords(data.lesson || "", loadedPackage.prereading.keywords));
+        setQuiz(readQuiz(data.quiz));
       } catch (err) {
         console.error("Error loading quiz:", err);
         setError("Could not load this quiz. Please check the lesson link and try again.");
@@ -49,7 +53,7 @@ export default function QuizPage() {
 
     let correct = 0;
     quiz.forEach((q, index) => {
-      if (answers[index] === q.correct) {
+      if (answers[index] === correctQuizIndex(q)) {
         correct++;
       }
     });
@@ -64,6 +68,7 @@ export default function QuizPage() {
     : percentage >= 50
       ? "Good progress. Review the lesson and try again."
       : "Review the lesson before continuing.";
+  const wordBank = lessonPackage.fill_blanks.word_bank.filter(word => word.trim());
 
   return (
     <main className="quiz-page">
@@ -84,6 +89,18 @@ export default function QuizPage() {
 
       {loading && <p role="status">Loading quiz...</p>}
       {error && <p className="error-text" role="alert">{error}</p>}
+      {!loading && !error && hasLessonPackage(lessonPackage) && <>
+        {lessonPackage.prereading.keywords.length > 0 && <section className="package-section learner-prereading">
+          <h2>Pre-reading</h2>
+          <p>{lessonPackage.prereading.email_body || "Review these keywords before reading the lesson."}</p>
+          <dl className="keyword-list">{lessonPackage.prereading.keywords.map((keyword, index) => <div key={index}>
+            <dt>{keyword.word}</dt><dd>{keyword.definition}{keyword.example && <p><em>{keyword.example}</em></p>}</dd>
+          </div>)}</dl>
+        </section>}
+        {lesson && <section className="package-section learner-lesson"><h2>Lesson</h2><LessonText text={lesson} /></section>}
+        <PackagePractice type="fill_blanks" items={lessonPackage.fill_blanks.questions} wordBank={wordBank.length ? wordBank : lessonPackage.prereading.keywords.map(item => item.word)} />
+      </>}
+      {quiz.length > 0 && <h2>Quiz</h2>}
       {!loading && !error && quiz.length === 0 && (
         <p className="muted">No quiz questions are available for this lesson yet.</p>
       )}
@@ -100,7 +117,7 @@ export default function QuizPage() {
                   name={`q-${index}`}
                   value={i}
                   checked={answers[index] === i}
-                  onChange={() => setAnswers({ ...answers, [index]: i })}
+                  onChange={() => setAnswers(previous => ({ ...previous, [index]: i }))}
                 />
                 {option}
               </label>
@@ -124,6 +141,10 @@ export default function QuizPage() {
           <p>{feedback}</p>
         </div>
       )}
+      {!loading && !error && <>
+        <PackagePractice type="word_order" items={lessonPackage.word_order} />
+        <PackagePractice type="matching" items={lessonPackage.matching} />
+      </>}
     </main>
   );
 }

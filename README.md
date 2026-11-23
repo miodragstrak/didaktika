@@ -8,9 +8,11 @@ Didaktika Lab is a React/Vite Proof of Concept for AI-assisted lesson creation w
 2. Select a CEFR level: A2, B1 (default), B2, C1 or C2.
 3. Generate a lesson and quiz through the existing n8n webhook.
 4. Review and edit the lesson, questions and answer options. The review stages explain the process; teacher review is a manual step.
-5. Save an AI draft, reload saved lessons, then approve and publish a saved lesson. Saving creates a new draft and makes its ID available for learner quiz preview.
+5. Save an AI draft, reload saved lessons, then approve and publish a saved lesson. Saves update the current lesson using its original ID and creation time, including after AI regeneration. Use **New Lesson** to start a separate lesson. The saved ID is available for learner quiz preview.
 6. Send a learner preview to an email address or open `/quiz?lesson_id=...` in a new tab. Learners receive an automatic score and result feedback.
 7. Use the Demo Publication Schedule to assign saved lessons to weekday/CEFR slots and save the schedule. Its existing backend week field is retained internally for compatibility.
+
+The frontend also supports the optional Lesson Package fields: pre-reading with eight keywords, their first occurrence in bold, fill in the blanks, word order, and matching beginnings/endings. Existing quiz-only responses still work. Teachers can edit the package and learners can check the new activities independently of their Quiz score. See the [Lesson Package contract](docs/lesson-package.md) for payloads, local checks and the n8n storage/email mappings still required.
 
 ## Technology
 

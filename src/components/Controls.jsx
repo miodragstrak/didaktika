@@ -1,4 +1,5 @@
 import { CEFR_LEVELS } from "../constants";
+import { readLessonPackage, readQuiz, markFirstKeywords } from "../lib/lessonPackage";
 
 export default function Controls({
   level,
@@ -42,10 +43,11 @@ export default function Controls({
 
       console.log("Generated lesson:", data);
 
+      const lessonPackage = readLessonPackage(data);
       setTitle(data.title || "");
-      setLesson(data.lesson || "");
-      setQuiz(data.quiz || []);
-      onGenerated?.();
+      setLesson(markFirstKeywords(data.lesson || "", lessonPackage.prereading.keywords));
+      setQuiz(readQuiz(data.quiz));
+      onGenerated?.(lessonPackage);
 
     } catch (err) {
       console.error(err);

@@ -22,7 +22,7 @@ const activities=[
 ];
 const tabs=[...document.querySelectorAll('[data-tab]')];
 function selectTab(index){tabs.forEach((tab,i)=>{tab.setAttribute('aria-selected',String(i===index));tab.tabIndex=i===index?0:-1;});const panel=document.querySelector('#activity');panel.setAttribute('aria-labelledby',`tab-${index}`);panel.innerHTML=activities[index];panel.querySelectorAll('[data-answer]').forEach(button=>button.addEventListener('click',()=>{document.querySelector('#answer-feedback').textContent=button.dataset.answer==='true'?'Correct. The text says she rarely felt refreshed.':'Try again. Look at how Maya felt before she changed her routine.';}));}
-tabs.forEach((tab,i)=>{tab.addEventListener('click',()=>selectTab(i));tab.addEventListener('keydown',e=>{let n=i;if(e.key==='ArrowRight')n=(i+1)%tabs.length;else if(e.key==='ArrowLeft')n=(i+tabs.length-1)%tabs.length;else if(e.key==='Home')n=0;else if(e.key==='End')n=tabs.length-1;else return;e.preventDefault();selectTab(n);tabs[n].focus();});});selectTab(0);
+tabs.forEach((tab,i)=>{tab.addEventListener('click',()=>selectTab(i));tab.addEventListener('keydown',e=>{let n;if(e.key==='ArrowRight')n=(i+1)%tabs.length;else if(e.key==='ArrowLeft')n=(i+tabs.length-1)%tabs.length;else if(e.key==='Home')n=0;else if(e.key==='End')n=tabs.length-1;else return;e.preventDefault();selectTab(n);tabs[n].focus();});});selectTab(0);
 const form = document.querySelector('#waitlist-form');
 const status = document.querySelector('#form-status');
 const nameInput = form.elements.namedItem('full_name');
