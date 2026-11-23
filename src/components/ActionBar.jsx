@@ -1,16 +1,23 @@
 import { useState } from "react";
+import { emptyLessonPackage, packagePayload, packageIssues } from "../lib/lessonPackage";
+import { buildLessonSavePayload } from "../lib/lessonIdentity";
 
 export default function ActionBar({
   lesson,
   level,
   title,
   quiz,
+  lessonPackage = emptyLessonPackage(),
   activeLessonId,
+  getLessonIdentity,
+  onNewLesson,
+  loading,
   onSaved,
   onPublished,
 }) {
   const [testEmail, setTestEmail] = useState("");
   const [publishing, setPublishing] = useState(false);
+  const [saving, setSaving] = useState(false);
 
   const sendTestEmail = async (event) => {
     event.preventDefault();
@@ -31,6 +38,7 @@ export default function ActionBar({
           lesson,
           quiz,
           level,
+          ...packagePayload(lessonPackage),
         }),
       });
 
@@ -47,20 +55,17 @@ export default function ActionBar({
   };
 
   const saveLesson = async () => {
-    if (!lesson) return;
+    if (!lesson || saving) return;
 
-    const newLessonId = crypto.randomUUID();
-    const savedLesson = {
-      lesson_id: newLessonId,
-      level,
-      title: title || lesson.split("\n")[0].replace(/#/g, "").trim(),
-      lesson,
-      quiz: JSON.stringify(quiz),
-      status: "draft",
-      created_at: new Date().toISOString(),
-    };
+    const identity = getLessonIdentity();
+    if (!identity?.lesson_id) {
+      alert("Please create or load a lesson before saving.");
+      return;
+    }
+    const savedLesson = buildLessonSavePayload({ lesson, level, title, quiz, lessonPackage }, identity);
 
     try {
+      setSaving(true);
       const res = await fetch(import.meta.env.VITE_SAVE_LESSON_URL, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -77,6 +82,8 @@ export default function ActionBar({
     } catch (err) {
       console.error("Error saving lesson:", err);
       alert("Failed to save lesson");
+    } finally {
+      setSaving(false);
     }
   };
 
@@ -89,6 +96,12 @@ export default function ActionBar({
     const publishUrl = import.meta.env.VITE_PUBLISH_LESSON_URL;
     if (!publishUrl?.trim()) {
       alert("Cannot publish: VITE_PUBLISH_LESSON_URL is not configured. Configure it and rebuild the app.");
+      return;
+    }
+
+    const issues = packageIssues(lessonPackage, lesson);
+    if (issues.length > 0) {
+      alert(`Review the Lesson Package before publishing:\n${issues.join("\n")}`);
       return;
     }
 
@@ -118,7 +131,8 @@ export default function ActionBar({
   return (
     <div className="actions">
       <div className="lesson-actions">
-        <button onClick={saveLesson}>Save AI Draft</button>
+        <button className="ghost-button" onClick={onNewLesson} disabled={loading || saving || publishing}>New Lesson</button>
+        <button onClick={saveLesson} disabled={saving}>Save AI Draft</button>
         <button onClick={handlePublish} disabled={!activeLessonId || publishing}>
           {publishing ? "Publishing..." : "Approve and Publish"}
         </button>

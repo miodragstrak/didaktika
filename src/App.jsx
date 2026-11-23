@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import SourcePanel from "./components/SourcePanel";
 import Controls from "./components/Controls";
 import LessonEditor from "./components/LessonEditor";
@@ -8,6 +8,9 @@ import "./styles.css";
 import logo from "./assets/logo.png";
 import PublicationManager from "./components/PublicationManager";
 import QuizPage from "./pages/QuizPage";
+import { PreReadingEditor, ExerciseEditor } from "./components/LessonPackageEditor";
+import { emptyLessonPackage, markFirstKeywords, readLessonPackage, readQuiz } from "./lib/lessonPackage";
+import { ensureLessonIdentity, readLessonIdentity } from "./lib/lessonIdentity";
 
 export default function App() {
   const [selectedArticle, setSelectedArticle] = useState(null);
@@ -21,8 +24,68 @@ export default function App() {
   const [activeLessonId, setActiveLessonId] = useState();
   const [quiz, setQuiz] = useState([]);
   const [title, setTitle] = useState("");
-  const [quizText, setQuizText] = useState("");
+  const [lessonPackage, setLessonPackage] = useState(emptyLessonPackage);
   const [view, setView] = useState("studio");
+  const [lessonError, setLessonError] = useState("");
+  const selectionRequest = useRef(0);
+  const lessonIdentity = useRef();
+
+  const updateLesson = (content) => {
+    if (content) lessonIdentity.current = ensureLessonIdentity(lessonIdentity.current);
+    setLesson(content);
+  };
+
+  const newLesson = () => {
+    selectionRequest.current += 1;
+    lessonIdentity.current = undefined;
+    setActiveLessonId(undefined);
+    setSelectedLesson(null);
+    setSelectedArticle(null);
+    setLesson("");
+    setTitle("");
+    setQuiz([]);
+    setLessonPackage(emptyLessonPackage());
+    setLessonError("");
+  };
+
+  const selectLesson = async (savedLesson) => {
+    const request = ++selectionRequest.current;
+    setLessonError("");
+    try {
+      let record = savedLesson;
+      if (typeof record.lesson !== "string") {
+        const url = import.meta.env.VITE_GET_LESSON_BY_ID_URL;
+        if (!url || !record.lesson_id) throw new Error("Missing lesson detail URL or ID");
+        setLoading(true);
+        const response = await fetch(`${url}?lesson_id=${encodeURIComponent(record.lesson_id)}`);
+        if (!response.ok) throw new Error(`Lesson request failed (${response.status})`);
+        record = { ...record, ...await response.json() };
+      }
+      if (request !== selectionRequest.current) return;
+      // Detail responses may omit identity metadata already supplied by the sidebar.
+      record = {
+        ...record,
+        lesson_id: savedLesson.lesson_id,
+        created_at: savedLesson.created_at ?? record.created_at,
+      };
+      const loadedPackage = readLessonPackage(record);
+      lessonIdentity.current = readLessonIdentity(record);
+      setActiveLessonId(record.lesson_id);
+      setSelectedLesson(record);
+      setLessonPackage(loadedPackage);
+      setLesson(markFirstKeywords(record.lesson || "", loadedPackage.prereading.keywords));
+      setLevel(record.level || "B1");
+      setTitle(record.title || "");
+      setQuiz(readQuiz(record.quiz));
+    } catch (error) {
+      if (request === selectionRequest.current) {
+        console.error("Error loading lesson content:", error);
+        setLessonError("Could not load this lesson. Please select it again.");
+      }
+    } finally {
+      if (request === selectionRequest.current) setLoading(false);
+    }
+  };
 
   const loadLessons = useCallback(async () => {
     const lessonsUrl =
@@ -143,17 +206,19 @@ return (
             level={level}
             setLevel={setLevel}
             article={selectedArticle}
-            setLesson={setLesson}
+            setLesson={updateLesson}
             setQuiz={setQuiz}
-            setQuizText={setQuizText}
             setTitle={setTitle}
             setLoading={setLoading}
             loading={loading}
-            onGenerated={() => {
-              setActiveLessonId(undefined);
-              setSelectedLesson(null);
+            onGenerated={(generatedPackage) => {
+              selectionRequest.current += 1;
+              setLessonError("");
+              setLessonPackage(generatedPackage);
             }}
           />
+
+          {lessonError && <p className="error-text" role="alert">{lessonError}</p>}
 
           {selectedArticle && (
             <div className="preview">
@@ -179,7 +244,11 @@ return (
             </section>
           )}
 
-          <LessonEditor lesson={lesson} setLesson={setLesson} loading={loading} />
+          {lesson && <PreReadingEditor value={lessonPackage} onChange={setLessonPackage} lesson={lesson} level={level} />}
+
+          <LessonEditor lesson={lesson} setLesson={updateLesson} keywords={lessonPackage.prereading.keywords} />
+
+          {lesson && <ExerciseEditor type="fill_blanks" value={lessonPackage} onChange={setLessonPackage} />}
 
           {title && (
             <div className="preview">
@@ -230,23 +299,24 @@ return (
             </div>
           )}
 
-          {quizText && (
-            <textarea
-              className="lesson-editor"
-              value={quizText}
-              onChange={(e) => setQuizText(e.target.value)}
-            />
-          )}
+          {lesson && <ExerciseEditor type="word_order" value={lessonPackage} onChange={setLessonPackage} />}
+          {lesson && <ExerciseEditor type="matching" value={lessonPackage} onChange={setLessonPackage} />}
 
           <ActionBar
-            lesson={lesson}
+            lesson={markFirstKeywords(lesson, lessonPackage.prereading.keywords)}
+            lessonPackage={lessonPackage}
             level={level}
             title={title}
             quiz={quiz}
             activeLessonId={activeLessonId}
+            getLessonIdentity={() => lessonIdentity.current}
+            onNewLesson={newLesson}
+            loading={loading}
             onSaved={async (savedLesson) => {
-              setActiveLessonId(savedLesson.lesson_id);
-              setSelectedLesson(savedLesson);
+              if (lessonIdentity.current?.lesson_id === savedLesson.lesson_id) {
+                setActiveLessonId(savedLesson.lesson_id);
+                setSelectedLesson(savedLesson);
+              }
               await loadLessons();
             }}
             onPublished={async (publishedLessonId) => {
@@ -273,24 +343,7 @@ return (
             loading={lessonsLoading}
             error={lessonsError}
             onRefresh={loadLessons}
-            onSelectLesson={(lesson) => {
-              setActiveLessonId(lesson.lesson_id);
-              setSelectedLesson(lesson);
-
-              setLesson(lesson.lesson || "");
-              setLevel(lesson.level || "B1");
-              setTitle(lesson.title || "");
-
-              try {
-                setQuiz(
-                  lesson.quiz
-                    ? JSON.parse(lesson.quiz)
-                    : []
-                );
-              } catch {
-                setQuiz([]);
-              }
-            }}
+            onSelectLesson={selectLesson}
           />
         </div>
 
