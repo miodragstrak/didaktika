@@ -5,6 +5,24 @@ import vm from 'node:vm';
 
 const root = new URL('../', import.meta.url);
 const read = path => readFileSync(new URL(path, root), 'utf8');
+const englishRoutes = ['/english','/english/','/english?utm_source=ics','/english/?utm_source=ics','/english#waitlist','/english/#waitlist','/english?utm_source=ics#waitlist'];
+
+test('English resources resolve to English files on both direct routes, queries and fragments', () => {
+  const html = read('english/index.html');
+  const resourceReferences = [...html.matchAll(/(?:src|href)="([^"]+\.(?:css|js|png|webp))"/g)].map(match => match[1]);
+  const expected = ['/english/styles.css','/navigation.js','/english/config.js','/english/app.js','/assets/didaktika-logo.png','/assets/a2-daily.webp','/assets/b1-daily.webp'].sort();
+  for (const route of englishRoutes) {
+    const pageURL = new URL(route, 'https://didaktika.invalid');
+    assert(resourceReferences.every(reference => reference.startsWith('/')), route);
+    const resolved = resourceReferences.map(reference => new URL(reference, pageURL));
+    assert.deepEqual([...new Set(resolved.map(url => url.pathname))].sort(), expected, route);
+    assert(!resolved.some(url => ['/app.js','/config.js','/styles.css'].includes(url.pathname)), route);
+    const fragment = new URL('#waitlist', pageURL);
+    assert.equal(fragment.pathname, pageURL.pathname);
+    assert.equal(fragment.search, pageURL.search, 'Fragment navigation preserves UTMs');
+    assert.equal(fragment.hash, '#waitlist');
+  }
+});
 
 function runEducator({hash = '', search = '', path = '/', form = null, status = null, handlers = {}, config = {registrationEnabled: false, waitlistWebhookUrl: ''}} = {}) {
   let destination;
@@ -37,7 +55,9 @@ test('both pages use local assets contained within landing and distinct metadata
     if (path !== 'workspace.html') assert(html.includes('property="og:title"'));
     for (const [,reference] of html.matchAll(/(?:src|href)="([^"]+)"/g)) {
       if (!/\.(css|js|png|jpe?g|webp|svg)$/.test(reference)) continue;
-      const asset = new URL(reference, new URL(path, root));
+      const resolved = new URL(reference, new URL(path, 'https://didaktika.invalid/'));
+      assert.equal(resolved.origin, 'https://didaktika.invalid');
+      const asset = new URL(resolved.pathname.slice(1), root);
       assert(asset.href.startsWith(root.href), reference);
       assert(existsSync(asset), `${path}: ${reference}`);
     }
@@ -83,7 +103,7 @@ test('authentic founder photographs map to approved profiles and the genuine Lab
   assert(fullSizeLink.includes('target="_blank" rel="noopener noreferrer"'));
   for (const art of ['a2-daily.webp', 'b1-daily.webp']) {
     assert(existsSync(new URL(`assets/${art}`, root)));
-    assert(read('english/index.html').includes(`../assets/${art}`));
+    assert(read('english/index.html').includes(`/assets/${art}`));
   }
 });
 
@@ -184,7 +204,7 @@ test('page-specific initialization is safe when its elements are absent', () => 
   assert.doesNotThrow(() => vm.runInNewContext(read('navigation.js'), {document:{querySelector() {return null;}}}));
 });
 
-function englishHarness(response = {status:200,body:'{"success":true}'}) {
+function englishHarness(response = {status:200,body:'{"success":true}'}, pagePath = '/english/?utm_source=review&utm_medium=mock&utm_campaign=english&utm_content=contract') {
   const events = {}, calls = [], analytics = [];
   let sequence = 0;
   const values = {full_name:'  Review User  ',email:'review@example.invalid',role:'teacher',cefr_level:'B1',level_source:'external_test',website:''};
@@ -203,7 +223,8 @@ function englishHarness(response = {status:200,body:'{"success":true}'}) {
   const elements = {'#waitlist-form':form,'#form-status':element(),'#assessment-dialog':element(),'#assessment-waitlist':element(),'#privacy-button':element(),'#privacy-dialog':element(),'#activity':element(),'#year':element()};
   const links = [element(),element()];
   const window = {dispatchEvent(event) {analytics.push(event.detail.event);}};
-  const context = {window,URL,URLSearchParams,location:{href:'https://example.invalid/english/?utm_source=review&utm_medium=mock&utm_campaign=english&utm_content=contract',origin:'https://example.invalid',search:'?utm_source=review&utm_medium=mock&utm_campaign=english&utm_content=contract'},document:{querySelector:selector=>elements[selector],querySelectorAll:selector=>selector==='[data-assessment]'?links:[]},CustomEvent:class {constructor(name,options){this.type=name;this.detail=options.detail;}},FormData:class {get(key) {return values[key] ?? null;}},crypto:{randomUUID() {return `submission-${++sequence}`;}},AbortSignal:{timeout:milliseconds=>({milliseconds})},fetch:async(url,options)=>{calls.push({url,options,payload:JSON.parse(options.body)});if(response.error)throw Error('Simulated network failure');return {ok:response.status>=200&&response.status<300,json:async()=>JSON.parse(response.body)};}};
+  const pageURL = new URL(pagePath, 'https://example.invalid');
+  const context = {window,URL,URLSearchParams,location:{href:pageURL.href,origin:pageURL.origin,search:pageURL.search},document:{querySelector:selector=>elements[selector],querySelectorAll:selector=>selector==='[data-assessment]'?links:[]},CustomEvent:class {constructor(name,options){this.type=name;this.detail=options.detail;}},FormData:class {get(key) {return values[key] ?? null;}},crypto:{randomUUID() {return `submission-${++sequence}`;}},AbortSignal:{timeout:milliseconds=>({milliseconds})},fetch:async(url,options)=>{calls.push({url,options,payload:JSON.parse(options.body)});if(response.error)throw Error('Simulated network failure');return {ok:response.status>=200&&response.status<300,json:async()=>JSON.parse(response.body)};}};
   vm.createContext(context);
   vm.runInContext(read('english/config.js'),context);
   vm.runInContext(read('english/app.js'),context);
@@ -244,6 +265,25 @@ test('English registration retains its complete payload, consent, normalization 
   assert(h.analytics.includes('waitlist_success'));
   assert.equal(h.form.resetCount,1);
   for (const level of ['unknown','below_a2']) {const other=englishHarness();other.values.cefr_level=level;await other.submit();assert.equal(other.calls[0].payload.level_source,'unknown');}
+});
+
+test('both English URL variants preserve consent and the existing waitlist payload and UTMs', async () => {
+  for (const route of englishRoutes) {
+    const h = englishHarness(undefined, route);
+    h.consent.checked = false;
+    await h.submit();
+    assert.equal(h.calls.length,0,route + ': consent required');
+    h.consent.checked = true;
+    await h.submit();
+    assert.equal(h.calls.length,1,route);
+    const payload = h.calls[0].payload;
+    assert.equal(payload.consent,true);
+    assert.equal(payload.consent_version,'pilot-v1');
+    assert.equal(payload.consent_text,'I agree to receive emails about the Didaktika beta program. I can unsubscribe at any time.');
+    assert.equal(h.calls[0].url,h.config.waitlistWebhookUrl);
+    assert.deepEqual(payload.utm,{utm_source:route.includes('utm_source=ics')?'ics':'',utm_medium:'',utm_campaign:'',utm_content:''});
+    assert.deepEqual(Object.keys(payload).sort(),['full_name','email','role','cefr_level','level_source','consent','consent_text','consent_version','submitted_at','submission_id','source','utm'].sort());
+  }
 });
 
 test('English submission requires consent, a real name and an empty honeypot', async () => {

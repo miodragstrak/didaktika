@@ -4,20 +4,24 @@ import {Buffer} from 'node:buffer';
 import process from 'node:process';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
+import {createHash} from 'node:crypto';
 
 const origin = (process.env.DIDAKTIKA_PREVIEW_URL || 'http://127.0.0.1:8087').replace(/\/$/, '');
 const debuggerURL = (process.env.DIDAKTIKA_CHROME_URL || 'http://127.0.0.1:9226').replace(/\/$/, '');
 const artifacts = process.env.DIDAKTIKA_SCREENSHOT_DIR || join(tmpdir(), 'didaktika-educator-v2-final-assets');
 const screenshots = [];
+const englishRoutes = ['/english','/english/','/english?utm_source=ics','/english/?utm_source=ics','/english#waitlist','/english/#waitlist','/english?utm_source=ics#waitlist'];
+const routingEvidence = [];
 const staticPaths = ['/', '/styles.css', '/app.js', '/config.js', '/navigation.js', '/workspace.html', '/workspace.js', '/workspace.css', '/english/', '/english/styles.css', '/english/app.js', '/english/config.js', '/assets/didaktika-logo.png', '/assets/a2-daily.webp', '/assets/b1-daily.webp', '/assets/milena-tanasijevic.jpg', '/assets/miodrag-strak.jpg', '/assets/didaktika-lab-screenshot.png'];
 for (const path of staticPaths) {
-  const response = await fetch(origin + path);
+  const response = await fetch(origin + path, {redirect:'manual'});
   assert.equal(response.status, 200, `Static path ${path}`);
   assert((await response.arrayBuffer()).byteLength > 0, `Non-empty response for ${path}`);
 }
 const slash = await fetch(origin + '/english', {redirect:'manual'});
-assert([301,302,307,308].includes(slash.status));
-assert(new URL(slash.headers.get('location'), origin).pathname === '/english/');
+assert.equal(slash.status,200,'Fixture/Preview must serve /english directly, without a redirect');
+assert.equal(slash.headers.get('location'),null);
+assert.equal(await slash.text(),await (await fetch(origin+'/english/')).text(),'Both direct routes serve the same English HTML');
 await fs.mkdir(artifacts, {recursive:true});
 const tab = await (await fetch(`${debuggerURL}/json/new?about:blank`, {method:'PUT'})).json();
 const ws = new WebSocket(tab.webSocketDebuggerUrl);
@@ -26,7 +30,7 @@ await new Promise((resolve,reject) => {
   ws.addEventListener('error', reject, {once:true});
 });
 let id = 0;
-const pending = new Map(), browserErrors = [], externalRequests = [];
+const pending = new Map(), browserErrors = [], externalRequests = [], resourceResponses = [];
 const call = (method, params = {}) => new Promise((resolve,reject) => {
   const n = ++id;
   const timer = setTimeout(() => { pending.delete(n); reject(Error(`Protocol timeout: ${method}`)); },15000);
@@ -35,10 +39,18 @@ const call = (method, params = {}) => new Promise((resolve,reject) => {
 });
 ws.addEventListener('message', event => {
   const message = JSON.parse(event.data);
+  if (message.method === 'Fetch.requestPaused') {
+    const {requestId,request} = message.params;
+    const allowed = request.method === 'GET' && new URL(request.url).origin === origin;
+    call(allowed?'Fetch.continueRequest':'Fetch.failRequest',allowed?{requestId}:{requestId,errorReason:'BlockedByClient'}).catch(error=>browserErrors.push(error.message));
+    if (!allowed) externalRequests.push({method:request.method,host:new URL(request.url).hostname});
+    return;
+  }
   if (message.id) {
     const p = pending.get(message.id);
     if (p) { pending.delete(message.id); clearTimeout(p.timer); message.error ? p.reject(Error(message.error.message)) : p.resolve(message.result); }
-  } else if (message.method === 'Runtime.exceptionThrown') browserErrors.push(message.params.exceptionDetails.text);
+  } else if (message.method === 'Network.responseReceived') resourceResponses.push(message.params);
+  else if (message.method === 'Runtime.exceptionThrown') browserErrors.push(message.params.exceptionDetails.text);
   else if (message.method === 'Runtime.consoleAPICalled' && message.params.type === 'error') browserErrors.push('console.error');
   else if (message.method === 'Log.entryAdded' && message.params.entry.level === 'error') browserErrors.push(message.params.entry.text);
   else if (message.method === 'Network.requestWillBeSent' && /^https?:/.test(message.params.request.url) && !message.params.request.url.startsWith(origin+'/')) externalRequests.push(message.params.type);
@@ -54,9 +66,11 @@ async function waitFor(expression, label) {
   throw Error(`Timed out: ${label}`);
 }
 async function navigate(path) {
+  const previous = await evaluate('window.__landingTest?.navigationId');
   await call('Page.navigate',{url:origin+path});
-  await waitFor(`document.readyState==='complete' && !!window.__landingTest`, 'Page initialized');
+  await waitFor("document.readyState==='complete' && !!window.__landingTest && window.__landingTest.navigationId!=="+JSON.stringify(previous ?? null), 'New page initialized');
 }
+
 const resize = width => call('Emulation.setDeviceMetricsOverride',{width,height:1000,deviceScaleFactor:1,mobile:false});
 async function setValue(selector,value) {
   await evaluate(`(() => {const e=document.querySelector(${JSON.stringify(selector)});if(e.type==='checkbox')e.checked=${JSON.stringify(value)};else e.value=${JSON.stringify(value)};e.dispatchEvent(new Event('input',{bubbles:true}));e.dispatchEvent(new Event('change',{bubbles:true}));})()`);
@@ -144,9 +158,77 @@ async function checkNavigation(width, target) {
     await waitFor(`document.querySelector('[data-nav-toggle]').hidden && !document.querySelector('[data-site-nav]').hidden`, 'Desktop navigation');
   }
 }
+async function checkEnglishRoute(route) {
+  const start = resourceResponses.length;
+  const expected = new URL(route,origin);
+  await navigate(route);
+  assert.equal(await evaluate('location.pathname'),expected.pathname,'Direct route is not redirected');
+  assert.equal(await evaluate('location.search'),expected.search);
+  assert.equal(await evaluate('location.hash'),expected.hash);
+  const loadedURL = await evaluate('location.href');
+  await evaluate("document.querySelectorAll('img').forEach(img=>img.loading='eager')");
+  await waitFor("[...document.images].every(img=>img.complete&&img.naturalWidth>0)", 'English route images');
+  assert.equal(await evaluate("document.querySelector('link[rel=stylesheet]').href"),origin+'/english/styles.css');
+  assert.equal(await evaluate("!!document.querySelector('link[rel=stylesheet]').sheet"),true,'English stylesheet is applied');
+  assert.deepEqual(await evaluate("[...document.scripts].map(s=>new URL(s.src).pathname)"),['/navigation.js','/english/config.js','/english/app.js']);
+  assert.equal(await evaluate('typeof window.DIDAKTIKA_EDUCATOR_CONFIG'),'undefined');
+  const responses = resourceResponses.slice(start);
+  assert(!responses.some(r=>['/config.js','/app.js'].includes(new URL(r.response.url).pathname)),'No educator application or configuration loaded');
+  const resources = [];
+  for (const pathname of ['/english/styles.css','/english/config.js','/english/app.js','/navigation.js']) {
+    const resource = responses.find(r=>r.response.url===origin+pathname);
+    assert(resource,'Browser loaded '+pathname+' on '+route);
+    assert.equal(resource.response.status,200);
+    const body = await call('Network.getResponseBody',{requestId:resource.requestId});
+    const actual = Buffer.from(body.body,body.base64Encoded?'base64':'utf8');
+    const local = await fs.readFile(new URL('../'+pathname.slice(1),import.meta.url));
+    assert.deepEqual(actual,local,'Browser response content for '+pathname);
+    resources.push({url:resource.response.url,status:resource.response.status,sha256:createHash('sha256').update(actual).digest('hex'),matchesReleaseFile:true});
+  }
+  const images = await evaluate("[...new Set([...document.images].map(img=>img.currentSrc))]");
+  assert.deepEqual(images.map(url=>new URL(url).pathname).sort(),['/assets/a2-daily.webp','/assets/b1-daily.webp','/assets/didaktika-logo.png'].sort());
+  assert.equal(await evaluate("new URL(document.querySelector('link[rel=icon]').href).pathname"),'/assets/didaktika-logo.png');
+  const assessment = await evaluate("[...document.querySelectorAll('[data-assessment]')].map(a=>({href:a.href,target:a.target,rel:a.rel}))");
+  assert.equal(assessment.length,2); assert.deepEqual(assessment[0],assessment[1]);
+  assert.equal(assessment[0].href,await evaluate('window.DIDAKTIKA_CONFIG.assessmentUrl'));
+  assert.equal(assessment[0].target,'_blank'); assert.equal(assessment[0].rel,'noopener noreferrer');
+  assert(await evaluate("document.querySelector('#activity').textContent.includes('BEFORE YOU READ')"));
+  await evaluate("document.querySelector('#tab-1').click()");
+  assert(await evaluate("document.querySelector('#activity').textContent.includes('WORDS IN CONTEXT')"));
+  await evaluate("document.querySelector('#tab-2').click()");
+  assert(await evaluate("document.querySelector('#activity').textContent.includes('Maya')"));
+  await evaluate("document.querySelector('#tab-3').click();document.querySelector('[data-answer=\"true\"]').click()");
+  assert(await evaluate("document.querySelector('#answer-feedback').textContent.startsWith('Correct.')"));
+  await fillEnglish(); await setValue('[name=consent]',false); await submitEnglish();
+  assert.equal(await requestCount(),0,'Consent required on '+route);
+  await setValue('[name=consent]',true);
+  await evaluate("Object.assign(window.__landingTest,{status:201,body:{success:true}})");
+  await submitEnglish(); await settled();
+  assert.equal(await requestCount(),1,'One intercepted request; no live registration');
+  const request = await evaluate('window.__landingTest.requests[0]');
+  assert.equal(request.method,'POST'); assert.equal(request.headers['Content-Type'],'application/json');
+  assert.equal(request.url,await evaluate('window.DIDAKTIKA_CONFIG.waitlistWebhookUrl'));
+  assert.deepEqual(Object.keys(request.payload).sort(),['full_name','email','role','cefr_level','level_source','consent','consent_text','consent_version','submitted_at','submission_id','source','utm'].sort());
+  assert.equal(request.payload.full_name,'Review User'); assert.equal(request.payload.email,'review@example.invalid');
+  assert.equal(request.payload.consent,true); assert.equal(request.payload.consent_version,'pilot-v1');
+  assert.equal(request.payload.consent_text,'I agree to receive emails about the Didaktika beta program. I can unsubscribe at any time.');
+  assert.equal(request.payload.source,'didaktika-landing');
+  assert.deepEqual(request.payload.utm,{utm_source:expected.searchParams.get('utm_source')||'',utm_medium:'',utm_campaign:'',utm_content:''});
+  assert(await evaluate("document.querySelector('#form-status').textContent.startsWith('You’re on the waitlist.')"));
+  for (const width of [320,390,720,1000,1440]) await checkNavigation(width,'#how');
+  await evaluate("document.querySelector('[data-site-nav] a[href=\"#lessons\"]').click()");
+  assert.equal(await evaluate('location.pathname'),expected.pathname);
+  assert.equal(await evaluate('location.search'),expected.search);
+  assert.equal(await evaluate('location.hash'),'#lessons');
+  routingEvidence.push({requested:origin+route,loadedURL,resources,images,assessment:assessment[0],consentRequired:true,interceptedPayload:request.payload,liveRegistrationRequests:0,lessonInteractions:true,navigationWidths:[320,390,720,1000,1440],fragmentAndUTMPreserved:true});
+  if (route==='/english') {
+    await screenshot('english-slashless-desktop');
+    await resize(390); await screenshot('english-slashless-mobile');
+  }
+}
 const preload = `(() => {
   if (location.origin!==${JSON.stringify(origin)}) return;
-  const t=window.__landingTest={requests:[],events:[],mode:'response',status:200,body:{success:false},raw:false};
+  const t=window.__landingTest={navigationId:crypto.randomUUID(),requests:[],events:[],mode:'response',status:200,body:{success:false},raw:false};
   window.addEventListener('didaktika:analytics',event=>t.events.push(event.detail.event));
   const timeout=AbortSignal.timeout.bind(AbortSignal);
   AbortSignal.timeout=milliseconds=>{t.timeout=milliseconds;return timeout(t.mode==='timeout'?60:milliseconds);};
@@ -161,7 +243,7 @@ const preload = `(() => {
 })();`;
 try {
   await call('Page.enable'); await call('Runtime.enable'); await call('Network.enable'); await call('Log.enable');
-  await call('Network.setBlockedURLs',{urls:['https://*']});
+  await call('Fetch.enable',{patterns:[{urlPattern:'*',requestStage:'Request'}]});
   await call('Page.addScriptToEvaluateOnNewDocument',{source:preload});
   await resize(1440);
   await navigate('/');
@@ -208,6 +290,8 @@ try {
     await resize(width); await checkWorkspace();
     assert(await evaluate(`document.documentElement.scrollWidth<=innerWidth+1`),`Standalone workspace fits ${width}px`);
   }
+
+  for (const route of englishRoutes) await checkEnglishRoute(route);
 
   await navigate('/english/?utm_source=review&utm_medium=mock&utm_campaign=english&utm_content=browser');
   await evaluate(`document.querySelectorAll('img').forEach(img=>img.loading='eager')`);
@@ -296,7 +380,9 @@ try {
 
   assert.equal(externalRequests.length,0,'No production or other external requests');
   assert.equal(browserErrors.length,0,JSON.stringify(browserErrors));
-  console.log(JSON.stringify({result:'PASS',staticPaths:staticPaths.length,widths:[320,390,720,1000,1440],newImageBytes:imageBytes,checks:['Authentic founder mapping, matching frames without enlargement, uncropped Lab capture and full-resolution link','Educator announcement, inert form, truthful CTAs and no retention/fallback','Shared noninteractive workspace and proposed taxonomy wording at all widths and 1920×1080 presentation','Both audience menus at every target width; Escape focus and no-JS fallback','English assessment attributes, lesson tabs/practice and privacy dialog','English validation, complete payload/UTMs, retry ID and strict response/timeout handling','Initial and hash-change legacy routing preserves queries','Reduced-motion behavior and all local assets'],liveExternalRequests:externalRequests.length,browserConsoleErrors:browserErrors.length,screenshots},null,2));
+  const report={result:'PASS',origin,staticPaths:staticPaths.length,widths:[320,390,720,1000,1440],newImageBytes:imageBytes,routingEvidence,checks:['Both direct English routes plus five query/fragment variants: exact loaded resources, lesson interactions, consent, intercepted payload/UTMs and navigation at all widths','Authentic founder mapping, matching frames without enlargement, uncropped Lab capture and full-resolution link','Educator announcement, inert form, truthful CTAs and no retention/fallback','Shared noninteractive workspace and proposed taxonomy wording at all widths and 1920×1080 presentation','Both audience menus at every target width; Escape focus and no-JS fallback','English assessment attributes, lesson tabs/practice and privacy dialog','English validation, complete payload/UTMs, retry ID and strict response/timeout handling','Initial and hash-change legacy routing preserves queries','Reduced-motion behavior and all local assets'],liveExternalRequests:externalRequests.length,browserConsoleErrors:browserErrors.length,screenshots};
+  await fs.writeFile(join(artifacts,'browser-results.json'),JSON.stringify(report,null,2));
+  console.log(JSON.stringify(report,null,2));
 } finally {
   await call('Emulation.setScriptExecutionDisabled',{value:false}).catch(()=>{});
   await call('Page.navigate',{url:'about:blank'}).catch(()=>{});
