@@ -91,10 +91,10 @@ No production registration is used for local verification. Acceptance of an HTTP
 From the repository root:
 
 ```sh
-python3 -m http.server 8087 --bind 127.0.0.1 --directory landing
+node landing/tests/preview-server.mjs
 ```
 
-Open `http://127.0.0.1:8087/` or `http://127.0.0.1:8087/english/`. Python's local server also redirects `/english` to `/english/`; verify the same directory behavior on a future authorized Vercel preview. The page files load assets relative to their own folders.
+Open `http://127.0.0.1:8087/`, `/english` or `/english/`. The test fixture serves both English routes directly with HTTP 200 and no redirect, reproducing Vercel's observed behavior. English resources use explicit `/english/` and shared root paths. A Python server that redirects directory URLs is insufficient for this routing regression.
 
 ## Local checks
 
@@ -122,7 +122,7 @@ google-chrome --headless=new --disable-gpu --disable-dev-shm-usage --remote-debu
 node landing/tests/browser-check.mjs
 ```
 
-Use `--no-sandbox` only if required by the isolated test environment. The runner uses Node's built-in WebSocket, replaces browser `fetch` before page scripts run, and blocks external HTTPS traffic. Mocked form data is fictional. It verifies both pages at 320, 390, 720, 1000 and 1440px, navigation/keyboard interaction, English lesson and privacy interactions, both registration boundaries, the preserved English payload, strict error handling and campaign redirects. It fails if any external request or browser console error occurs.
+Use `--no-sandbox` only if required by the isolated test environment. The runner uses Node's built-in WebSocket, replaces browser `fetch` before page scripts run, and blocks all browser requests except same-origin GETs before transmission. Mocked form data is fictional. It verifies both pages at 320, 390, 720, 1000 and 1440px, navigation/keyboard interaction, English lesson and privacy interactions, both registration boundaries, the preserved English payload, strict error handling and campaign redirects. It fails if any external request or browser console error occurs. Both English routes and five query/fragment variants must load the actual English CSS, configuration and application responses; their browser response bodies are compared byte for byte with release files. Every variant also exercises lessons, assessment attributes, required consent, an intercepted waitlist payload with UTMs, fragment navigation and all five responsive widths. `browser-results.json` records resolved resource URLs and response hashes outside the repository.
 
 The browser runner defaults to `http://127.0.0.1:8087` and Chrome debugging at `http://127.0.0.1:9226`. Optional test-only environment variables are `DIDAKTIKA_PREVIEW_URL`, `DIDAKTIKA_CHROME_URL` and `DIDAKTIKA_SCREENSHOT_DIR`. These are not production runtime settings.
 
