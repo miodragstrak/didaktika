@@ -1,0 +1,71 @@
+/* Scoped, shared concept styles; no interactive affordances or scaled text. */
+didaktika-workspace { display: block; min-width: 0; container-type: inline-size; color: #1a2954; font-family: Arial, Helvetica, sans-serif; font-size: 1rem; line-height: 1.55; }
+didaktika-workspace *, didaktika-workspace *::before { box-sizing: border-box; }
+didaktika-workspace p { margin: 0; }
+.workspace-shell { background: #fff; border: 1px solid #c7ccd8; border-radius: 10px; overflow: hidden; box-shadow: 0 16px 40px #1a295412; }
+.workspace-app-header { display: flex; align-items: center; justify-content: space-between; gap: 16px; background: #1a2954; color: white; padding: 16px 20px; }
+.workspace-brand { font-size: 1rem; font-weight: 700; line-height: 1.5; }
+.workspace-brand > span { display: block; font-size: .875rem; color: #dce1ec; font-weight: 400; }
+.workspace-mode { font-size: .875rem; color: #dce1ec; }
+.workspace-nav { display: flex; flex-wrap: wrap; gap: 4px 14px; list-style: none; margin: 0; padding: 0 20px; border-bottom: 1px solid #dedfe3; background: #fafaf8; }
+.workspace-nav li { padding: 13px 0 10px; font-size: .875rem; color: #596174; border-bottom: 3px solid transparent; }
+.workspace-nav .is-selected { color: #92211e; font-weight: 700; border-color: #92211e; }
+.workspace-content { padding: 24px 20px; }
+.workspace-course-label, .workspace-panel-label { font-size: .875rem; font-weight: 700; letter-spacing: .04em; color: #626b7a; }
+didaktika-workspace .workspace-course { font-size: 1.125rem; line-height: 1.4; font-weight: 700; margin: 5px 0 22px; }
+.workspace-step-heading { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 16px; }
+.workspace-step-heading > span { font-size: .875rem; color: #92211e; }
+.workspace-step-heading > strong { font-size: 1.125rem; }
+.workspace-progress { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 6px; list-style: none; margin: 12px 0 22px; padding: 0; }
+.workspace-progress li { height: 5px; background: #e1e4eb; border-radius: 3px; }
+.workspace-progress .is-complete { background: #1a2954; }
+.workspace-progress .is-current { background: #92211e; }
+.workspace-panels { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+.workspace-outcome, .workspace-feedback { min-width: 0; padding: 18px; border: 1px solid #dedfe3; border-radius: 5px; }
+.workspace-outcome { display: flex; flex-direction: column; }
+didaktika-workspace .workspace-outcome-text { font-size: 1rem; margin: 14px 0 24px; }
+.workspace-taxonomy { margin-top: auto; padding-top: 14px; border-top: 1px solid #dedfe3; font-size: .875rem; }
+.workspace-taxonomy > span { display: block; color: #626b7a; }
+.workspace-taxonomy > strong { display: block; margin-top: 4px; }
+.workspace-feedback { background: #f7f6f2; border-top: 3px solid #92211e; }
+.workspace-feedback .workspace-panel-label { color: #92211e; }
+didaktika-workspace .workspace-feedback-title { font-weight: 700; margin: 12px 0 8px; }
+didaktika-workspace .workspace-feedback-note { font-size: .875rem; color: #626b7a; margin-top: 16px; }
+.workspace-review { display: flex; flex-wrap: wrap; gap: 4px 14px; border-top: 1px solid #dedfe3; padding-top: 16px; margin-top: 20px; font-size: .875rem; }
+.workspace-review > span { color: #626b7a; }
+.workspace-review > strong { color: #92211e; }
+didaktika-workspace .workspace-disclaimer { background: #f0f2f6; border-top: 1px solid #dedfe3; padding: 12px 20px; font-size: .875rem; font-weight: 700; text-align: center; }
+@container (max-width: 480px) {
+  .workspace-mode { display: none; }
+  .workspace-nav { gap: 4px 12px; }
+  .workspace-nav li:not(.is-selected) { display: none; }
+  .workspace-panels { grid-template-columns: minmax(0, 1fr); }
+  .workspace-app-header, .workspace-content { padding: 18px 16px; }
+  .workspace-nav { padding-inline: 16px; }
+  .workspace-outcome, .workspace-feedback { padding: 16px; }
+}
+/* Presentation-only page: same component, larger type, a 16:9 capture at 1920×1080. */
+.workspace-presentation { margin: 0; background: #f7f6f2; color: #1a2954; font-family: Arial, Helvetica, sans-serif; }
+.workspace-artboard { max-width: 1920px; margin: auto; padding: 46px 100px; }
+.workspace-presentation-heading { display: flex; align-items: center; justify-content: space-between; gap: 24px; margin-bottom: 30px; }
+.workspace-presentation-heading img { width: 220px; height: auto; }
+.workspace-presentation-heading p { font-size: 18px; margin: 0; }
+@container (min-width: 1000px) {
+  .workspace-app-header { padding: 20px 32px; }
+  .workspace-brand { font-size: 1.35rem; }
+  .workspace-brand > span, .workspace-mode, .workspace-nav li, .workspace-course-label, .workspace-panel-label, .workspace-step-heading > span, .workspace-taxonomy, .workspace-review, didaktika-workspace .workspace-feedback-note, didaktika-workspace .workspace-disclaimer { font-size: 1.125rem; }
+  .workspace-nav { padding-inline: 32px; gap: 36px; }
+  .workspace-nav li { padding-block: 16px 12px; }
+  .workspace-content { padding: 28px 32px; }
+  didaktika-workspace .workspace-course { font-size: 1.625rem; }
+  .workspace-step-heading > strong { font-size: 1.5rem; }
+  .workspace-progress { margin-bottom: 24px; }
+  .workspace-panels { gap: 28px; }
+  .workspace-outcome, .workspace-feedback { padding: 26px; }
+  didaktika-workspace .workspace-outcome-text, .workspace-feedback > p:not(.workspace-panel-label):not(.workspace-feedback-note) { font-size: 1.5rem; }
+}
+@media (max-width: 720px) {
+  .workspace-artboard { padding: 24px 20px; }
+  .workspace-presentation-heading { align-items: start; flex-direction: column; }
+  .workspace-presentation-heading p { font-size: 16px; }
+}
